@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ダイスゲーム - ヨット (Yacht) 完全版</title>
+    <style>
+        body {
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            background-color: #1e272e;
+            color: #dcdde1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            margin: 0;
+        }
+
+        h1 {
+            color: #4cd137;
+            margin-bottom: 5px;
+        }
+
+        .container {
+            display: flex;
+            gap: 30px;
+            max-width: 900px;
+            width: 100%;
+            margin-top: 20px;
+        }
+
+        /* 左側：サイコロ・コントロールエリア */
+        .game-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: #2f3640;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.3);
+        }
+
+        .status {
+            font-size: 1.2rem;
+            margin-bottom: 20px;
+            color: #f5f6fa;
+            text-align: center;
+            min-height: 3em; /* 2行になっても崩れないように調整 */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .dice-container {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 25px;
+            min-height: 90px;
+            align-items: center;
+        }
+
+        /* サイコロの見た目 */
+        .dice {
+            width: 65px;
+            height: 65px;
+            background: white;
+            color: #2f3640;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.4);
+            transition: all 0.2s ease;
+            user-select: none;
+            border: 3px solid transparent;
+        }
+
+        /* キープ（固定）されたサイコロ */
+        .dice.keep {
+            background: #4cd137;
+            color: white;
+            transform: translateY(-8px);
+            box-shadow: 0 8px 12px rgba(76, 209, 55, 0.4);
+            border-color: #44bd32;
+        }
+
+        /* シャッフル中（回転アニメーション風） */
+        .dice.rolling {
+            transform: scale(0.9) rotate(15deg);
+            opacity: 0.8;
+        }
+
+        .buttons {
+            display: flex;
+            gap: 15px;
+        }
+
+        button {
+            padding: 12px 24px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        #roll-btn { background-color: #00a8ff; color: white; }
+        #roll-btn:hover:not(:disabled) { background-color: #0097e6; }
+        #roll-btn:disabled { background-color: #718093; cursor: not-allowed; }
+
+        #reset-btn { background-color: #ea2027; color: white; }
+
+        /* 右側：スコアボード */
+        .score-board {
+            width: 340px;
+            background: #2f3640;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.3);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th, td {
+            padding: 10px;
+            text-align: left;
+            border-bottom: 1px solid #40739e;
+        }
+
+        th { color: #f5f6fa; font-size: 1.1rem; }
+
+        .score-row {
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .score-row:hover:not(.confirmed) {
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .score-row.confirmed {
+            cursor: default;
+            color: #718093;
+        }
+
+        /* 特殊な行（ボーナス行など、クリック不可） */
+        .static-row {
+            cursor: default;
+            background: rgba(0, 0, 0, 0.1);
+            color: #f5f6fa;
+        }
+
+        .potential-score {
+            color: #eccc68;
+            font-weight: bold;
+            text-align: right;
+        }
+
+        .confirmed-score {
+            color: #4cd137;
+            font-weight: bold;
+            text-align: right;
+        }
+
+        .bonus-progress {
+            color: #00a8ff;
+            font-size: 0.85rem;
+            margin-left: 5px;
+        }
+
+        .total-row {
+            font-size: 1.2rem;
+            font-weight: bold;
+            background: rgba(0,0,0,0.2);
+        }
+        .total-row td { color: #f5f6fa; border-top: 2px solid #4cd137; }
+    </style>
+</head>
+<body>
+
+    <h1>Dice Game: Yacht (With Sound effects)</h1>
+    <p>エースからシックスズの合計が <strong>63点以上</strong> で <strong>+35点</strong> のボーナス！</p>
+
+    <div class="container">
+        <div class="game-area">
+            <div class="status" id="status-msg">ゲーム開始！サイコロを振ってください。</div>
+            
+            <div class="dice-container" id="dice-box"></div>
+
+            <div class="buttons">
+                <button id="roll-btn">ダイスを振る (残り 3回)</button>
+                <button id="reset-btn" style="display: none;">もう一度遊ぶ</button>
+            </div>
+        </div>
+
+        <div class="score-board">
+            <table>
+                <thead>
+                    <tr>
+                        <th>役名 (Categories)</th>
+                        <th style="text-align: right;">スコア</th>
+                    </tr>
+                </thead>
+                <tbody id="score-rows"></tbody>
+                <tfoot>
+                    <tr class="total-row">
+                        <td>合計得点</td>
+                        <td id="total-score" style="text-align: right;">0</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        // --- ゲーム状態管理 ---
+        let diceValues = [1, 1, 1, 1, 1];
+        let diceKept = [false, false, false, false, false];
+        let rollsLeft = 3;
+        let round = 1;
+        let hasRolledThisRound = false; 
+        let isAnimating = false; // アニメーション中のフラグ
+
+        // 各役のスコア状態（nullなら未確定、数値なら確定）
+        const scores = {
+            ones: null, twos: null, threes: null, fours: null, fives: null, sixes: null,
+            choice: null, fourOfAKind: null, fullHouse: null, 
+            smallStraight: null, largeStraight: null, yacht: null
+        };
+
+        // 役の日本語名
+        const categoryNames = {
+            ones: "エース (1の目合計)", twos: "デュース (2の目合計)", threes: "スリーズ (3の目合計)",
+            fours: "フォアズ (4の目合計)", fives: "ファイブズ (5の目合計)", sixes: "シックスズ (6の目合計)",
+            choice: "チョイス (全合計)", fourOfAKind: "フォーダイス", 
+            fullHouse: "フルハウス", smallStraight: "S.ストレート (15点)", 
+            largeStraight: "L.ストレート (30点)", yacht: "ヨット (50点)"
+        };
+
+        let bonusEarned = false;
+
+        // --- 初期化 ---
+        function initGame() {
+            rollsLeft = 3;
+            round = 1;
+            hasRolledThisRound = false;
+            isAnimating = false;
+            diceValues = [1, 1, 1, 1, 1];
+            diceKept = [false, false, false, false, false];
+            bonusEarned = false;
+            for (let key in scores) scores[key] = null;
+
+            document.getElementById('reset-btn').style.display = 'none';
+            document.getElementById('roll-btn').style.display = 'inline-block';
+            document.getElementById('roll-btn').disabled = false;
+            
+            buildDiceDOM();
+            buildScoreBoardDOM();
+            updateStatus();
+        }
+
+        // サイコロHTML要素の生成
+        function buildDiceDOM() {
+            const box = document.getElementById('dice-box');
+            box.innerHTML = '';
+            for (let i = 0; i < 5; i++) {
+                const d = document.createElement('div');
+                d.className = 'dice';
+                d.innerText = diceValues[i];
+                d.onclick = () => toggleKeep(i);
+                box.appendChild(d);
+            }
+        }
+
+        // スコアボードHTMLの生成
+        function buildScoreBoardDOM() {
+            const tbody = document.getElementById('score-rows');
+            tbody.innerHTML = '';
+            
+            for (let key in categoryNames) {
+                const tr = document.createElement('tr');
+                tr.className = 'score-row';
+                tr.id = `row-${key}`;
+                tr.onclick = () => selectCategory(key);
+
+                const tdName = document.createElement('td');
+                tdName.innerText = categoryNames[key];
+
+                const tdScore = document.createElement('td');
+                tdScore.id = `score-${key}`;
+                tdScore.className = 'potential-score';
+                tdScore.innerText = '-';
+
+                tr.appendChild(tdName);
+                tr.appendChild(tdScore);
+                tbody.appendChild(tr);
+
+                if (key === 'sixes') {
+                    const bonusTr = document.createElement('tr');
+                    bonusTr.className = 'static-row';
+                    
+                    const tdBonusName = document.createElement('td');
+                    tdBonusName.innerHTML = `ボーナス <span id="bonus-progress" class="bonus-progress">(0/63)</span>`;
+                    
+                    const tdBonusScore = document.createElement('td');
+                    tdBonusScore.id = 'score-bonus';
+                    tdBonusScore.style.textAlign = 'right';
+                    tdBonusScore.style.fontWeight = 'bold';
+                    tdBonusScore.innerText = '0';
+                    
+                    bonusTr.appendChild(tdBonusName);
+                    bonusTr.appendChild(tdBonusScore);
+                    tbody.appendChild(bonusTr);
+                }
+            }
+            document.getElementById('total-score').innerText = '0';
+        }
+
+        // --- アクション関数 ---
+
+        // サイコロを振る (アニメーションと効果音を追加)
+        document.getElementById('roll-btn').onclick = () => {
+            if (rollsLeft === 0 || isAnimating) return;
+
+            hasRolledThisRound = true; 
+            isAnimating = true;
+            document.getElementById('roll-btn').disabled = true;
+
+            const diceElements = document.querySelectorAll('.dice');
+            rollsLeft--;
+
+            // シャッフル用タイマー (300msの間、高速でランダムな目を表示)
+            let duration = 300;
+            let intervalTime = 50;
+            let elapsed = 0;
+
+            const shuffleInterval = setInterval(() => {
+                // コトコト音（ダイスを振る音）を刻む
+                playDiceRollSound();
+
+                for (let i = 0; i < 5; i++) {
+                    if (!diceKept[i]) {
+                        diceValues[i] = Math.floor(Math.random() * 6) + 1;
+                        diceElements[i].innerText = diceValues[i];
+                        diceElements[i].classList.add('rolling');
+                    }
+                }
+                elapsed += intervalTime;
+
+                if (elapsed >= duration) {
+                    clearInterval(shuffleInterval);
+                    
+                    // アニメーションクラスを解除し、最終決定
+                    for (let i = 0; i < 5; i++) {
+                        if (!diceKept[i]) {
+                            diceValues[i] = Math.floor(Math.random() * 6) + 1;
+                            diceElements[i].innerText = diceValues[i];
+                        }
+                        diceElements[i].classList.remove('rolling');
+                    }
+
+                    isAnimating = false;
+                    updateStatus();
+                    calculatePotentialScores();
+
+                    // ヨット判定
+                    const isYachtNow = diceValues.every(val => val === diceValues[0]);
+                    if (isYachtNow) {
+                        playSuccessSound();
+                    }
+
+                    if (rollsLeft === 0) {
+                        document.getElementById('roll-btn').disabled = true;
+                        document.getElementById('status-msg').innerText = "ダイスを振れる回数がなくなりました。スコアボードから役を選んで確定させてください。";
+                    } else {
+                        document.getElementById('roll-btn').disabled = false;
+                    }
+                }
+            }, intervalTime);
+        };
+
+        // サイコロのキープ切り替え
+        function toggleKeep(index) {
+            if (!hasRolledThisRound || isAnimating) return; 
+            if (rollsLeft === 0) return; 
+
+            diceKept[index] = !diceKept[index];
+            const diceElements = document.querySelectorAll('.dice');
+            if (diceKept[index]) {
+                diceElements[index].classList.add('keep');
+            } else {
+                diceElements[index].classList.remove('keep');
+            }
+        }
+
+        // 状態メッセージの更新
+        function updateStatus() {
+            const btn = document.getElementById('roll-btn');
+            btn.innerText = `ダイスを振る (残り ${rollsLeft}回)`;
+            
+            if (rollsLeft === 3) {
+                document.getElementById('status-msg').innerHTML = `【ラウンド ${round} / 12】<br>最初のダイスを振してください。`;
+            } else {
+                document.getElementById('status-msg').innerHTML = `【ラウンド ${round} / 12】残り ${rollsLeft}回。<br>キープするダイスを選んで再度振るか、役を確定させてください。`;
+            }
+        }
+
+        // --- 役の点数計算ロジック ---
+        function calculatePotentialScores() {
+            const counts = {};
+            let sum = 0;
+            diceValues.forEach(v => {
+                counts[v] = (counts[v] || 0) + 1;
+                sum += v;
+            });
+
+            const singleScore = (num) => (counts[num] || 0) * num;
+
+            const potentials = {
+                ones: singleScore(1),
+                twos: singleScore(2),
+                threes: singleScore(3),
+                fours: singleScore(4),
+                fives: singleScore(5),
+                sixes: singleScore(6),
+                choice: sum,
+                fourOfAKind: Object.values(counts).some(c => c >= 4) ? sum : 0,
+                fullHouse: (Object.values(counts).includes(3) && Object.values(counts).includes(2)) || Object.values(counts).includes(5) ? sum : 0,
+                smallStraight: isSmallStraight() ? 15 : 0,
+                largeStraight: isLargeStraight() ? 30 : 0,
+                yacht: Object.values(counts).includes(5) ? 50 : 0
+            };
+
+            for (let key in potentials) {
+                if (scores[key] === null) {
+                    const td = document.getElementById(`score-${key}`);
+                    td.innerText = potentials[key];
+                    td.className = 'potential-score';
+                }
+            }
+        }
+
+        function isSmallStraight() {
+            const unique = [...new Set(diceValues)].sort().join('');
+            return unique.includes('1234') || unique.includes('2345') || unique.includes('3456');
+        }
+
+        function isLargeStraight() {
+            const unique = [...new Set(diceValues)].sort().join('');
+            return unique === '12345' || unique === '23456';
+        }
+
+        // 役を選択・確定する
+        function selectCategory(key) {
+            if (!hasRolledThisRound || isAnimating) return; 
+            if (scores[key] !== null) return; 
+
+            const td = document.getElementById(`score-${key}`);
+            const scoreVal = parseInt(td.innerText);
+
+            scores[key] = scoreVal;
+            
+            const tr = document.getElementById(`row-${key}`);
+            tr.classList.add('confirmed');
+            td.className = 'confirmed-score';
+
+            updateTotalScore();
+            nextRound();
+        }
+
+        // スコア合計 & ボーナスチェックの計算
+        function updateTotalScore() {
+            const upperKeys = ['ones', 'twos', 'threes', 'fours', 'fives', 'sixes'];
+            let upperSum = 0;
+            upperKeys.forEach(key => {
+                if (scores[key] !== null) upperSum += scores[key];
+            });
+
+            const progressEl = document.getElementById('bonus-progress');
+            const bonusScoreEl = document.getElementById('score-bonus');
+            
+            progressEl.innerText = `(${upperSum}/63)`;
+            
+            if (upperSum >= 63) {
+                if (!bonusEarned) {
+                    playSuccessSound();
+                }
+                bonusEarned = true;
+                bonusScoreEl.innerText = '+35';
+                bonusScoreEl.style.color = '#4cd137';
+                progressEl.innerText = '(達成！)';
+                progressEl.style.color = '#4cd137';
+            } else {
+                bonusEarned = false;
+                bonusScoreEl.innerText = '0';
+            }
+
+            let total = 0;
+            for (let key in scores) {
+                if (scores[key] !== null) total += scores[key];
+            }
+            if (bonusEarned) total += 35;
+
+            document.getElementById('total-score').innerText = total;
+        }
+
+        // 次のラウンドの準備
+        function nextRound() {
+            round++;
+            if (round > 12) {
+                document.getElementById('status-msg').innerHTML = `🎉 <strong>ゲーム終了！</strong><br>あなたの最終得点は <strong>${document.getElementById('total-score').innerText}点</strong> です！`;
+                document.getElementById('roll-btn').style.display = 'none';
+                document.getElementById('reset-btn').style.display = 'inline-block';
+                return;
+            }
+
+            rollsLeft = 3;
+            hasRolledThisRound = false; 
+            diceKept = [false, false, false, false, false];
+            
+            buildDiceDOM();
+            updateStatus();
+
+            for (let key in scores) {
+                if (scores[key] === null) {
+                    document.getElementById(`score-${key}`).innerText = '-';
+                }
+            }
+            document.getElementById('roll-btn').disabled = false;
+        }
+
+        document.getElementById('reset-btn').onclick = () => {
+            initGame();
+        };
+
+        // --- 効果音生成エンジン (Web Audio API) ---
+
+        // 1. ダイスをシャッフルするときの「コトコト」音 (ショートパーカッションノイズ)
+        function playDiceRollSound() {
+            try {
+                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+
+                osc.type = 'triangle';
+                // ランダムに少しピッチを変えてリアルさを出す
+                osc.frequency.setValueAtTime(120 + Math.random() * 60, audioCtx.currentTime);
+
+                gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.04);
+
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.05);
+            } catch (e) {
+                // ブラウザポリシーによるブロック用セーフティ
+            }
+        }
+
+        // 2. ヨット／ボーナス達成時の「キラキラアルペジオ」音 (元コードより移植・最適化)
+        function playSuccessSound() {
+            try {
+                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const notes = [523.25, 659.25, 783.99, 1046.50]; 
+                
+                notes.forEach((freq, index) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    
+                    osc.type = 'triangle'; 
+                    osc.frequency.setValueAtTime(freq, audioCtx.currentTime + index * 0.08); 
+                    
+                    gain.gain.setValueAtTime(0.2, audioCtx.currentTime + index * 0.08);
+                    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + index * 0.08 + 0.35);
+                    
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    
+                    osc.start(audioCtx.currentTime + index * 0.08);
+                    osc.stop(audioCtx.currentTime + index * 0.08 + 0.35);
+                });
+            } catch (e) {
+                console.log("AudioContext is not supported or blocked by browser policy.");
+            }
+        }
+
+        initGame();
+    </script>
+</body>
+</html>
